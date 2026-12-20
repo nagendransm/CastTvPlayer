@@ -413,6 +413,7 @@ class Media3PlayerController(
             is RemoteControlCommand.SeekTo -> seekTo(command.positionMs)
             is RemoteControlCommand.SelectAudioTrack -> selectAudioTrack(command.trackId)
             RemoteControlCommand.TogglePhoneAudio -> togglePhoneAudio()
+            is RemoteControlCommand.SetPhoneAudio -> setPhoneAudioEnabled(command.enabled)
         }
     }
 
@@ -521,15 +522,19 @@ class Media3PlayerController(
     }
 
     fun togglePhoneAudio() {
-        val nextEnabled = !_uiState.value.phoneAudioEnabled
-        if (nextEnabled) {
+        setPhoneAudioEnabled(!_uiState.value.phoneAudioEnabled)
+    }
+
+    fun setPhoneAudioEnabled(enabled: Boolean) {
+        if (_uiState.value.phoneAudioEnabled == enabled) return
+        if (enabled) {
             phoneAudioServer.start()
             exoPlayer?.volume = 0f
         } else {
             phoneAudioServer.stop()
             exoPlayer?.volume = if (_uiState.value.isMuted) 0f else _uiState.value.volume / 100f
         }
-        _uiState.update { it.copy(phoneAudioEnabled = nextEnabled) }
+        _uiState.update { it.copy(phoneAudioEnabled = enabled) }
     }
 
     fun retryPlayback() {

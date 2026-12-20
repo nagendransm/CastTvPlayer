@@ -61,6 +61,11 @@ class CastProtocolTest {
             CastProtocol.formatControlJson(RemoteControlCommand.SelectAudioTrack(2))
         ) as RemoteControlCommand.SelectAudioTrack
         assertEquals(2, audio.trackId)
+
+        val setPhoneAudio = CastProtocol.parseControlJson(
+            CastProtocol.formatControlJson(RemoteControlCommand.SetPhoneAudio(true))
+        ) as RemoteControlCommand.SetPhoneAudio
+        assertTrue(setPhoneAudio.enabled)
     }
 
     @Test

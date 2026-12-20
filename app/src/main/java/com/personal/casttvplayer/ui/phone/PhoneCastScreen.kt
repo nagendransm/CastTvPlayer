@@ -3,6 +3,7 @@ package com.personal.casttvplayer.ui.phone
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -123,6 +124,7 @@ fun PhoneCastScreen(
     var jumpMinutes by remember { mutableStateOf("") }
     var jumpSeconds by remember { mutableStateOf("") }
     var audioMenuExpanded by remember { mutableStateOf(false) }
+    var lastAudioToggleMs by remember { mutableLongStateOf(0L) }
     var castMessage by remember { mutableStateOf<String?>(null) }
 
     val pagerState = rememberPagerState(pageCount = { 2 })
@@ -231,6 +233,19 @@ fun PhoneCastScreen(
             }
             if (fetched != null) {
                 tvStatus = fetched
+                val withinDebounce = SystemClock.elapsedRealtime() - lastAudioToggleMs < 2_000L
+                if (!withinDebounce && fetched.title.isNotBlank()) {
+                    if (listenOnPhone != fetched.phoneAudioEnabled) {
+                        listenOnPhone = fetched.phoneAudioEnabled
+                    }
+                    if (fetched.phoneAudioEnabled && audioStatus is PhoneAudioStatus.Idle) {
+                        PhoneAudioService.start(context, host, PhoneAudioProtocol.STREAM_PORT)
+                    } else if (!fetched.phoneAudioEnabled &&
+                        (audioStatus is PhoneAudioStatus.Playing || audioStatus is PhoneAudioStatus.Connecting)
+                    ) {
+                        PhoneAudioService.stop(context)
+                    }
+                }
                 if (fetched.title.isNotBlank() && fetched.currentTimeMs > 1_000L) {
                     historyEntries = historyStore.updateProgress(
                         title = fetched.title,
@@ -501,11 +516,10 @@ fun PhoneCastScreen(
                                         checked = listenOnPhone,
                                         onCheckedChange = { enabled ->
                                             listenOnPhone = enabled
+                                            lastAudioToggleMs = SystemClock.elapsedRealtime()
                                             val host = activeTvHost
-                                            if (host != null && tvStatus.isPlaying) {
-                                                if (tvStatus.phoneAudioEnabled != enabled) {
-                                                    sendRemoteCommand(RemoteControlCommand.TogglePhoneAudio)
-                                                }
+                                            if (host != null && tvStatus.title.isNotBlank()) {
+                                                sendRemoteCommand(RemoteControlCommand.SetPhoneAudio(enabled))
                                                 if (enabled) {
                                                     PhoneAudioService.start(context, host, PhoneAudioProtocol.STREAM_PORT)
                                                 } else {
@@ -708,7 +722,14 @@ fun PhoneCastScreen(
                                 )
                                 if (audioStatus is PhoneAudioStatus.Connecting || audioStatus is PhoneAudioStatus.Playing) {
                                     Button(
-                                        onClick = { PhoneAudioService.stop(context) },
+                                        onClick = {
+                                            listenOnPhone = false
+                                            lastAudioToggleMs = SystemClock.elapsedRealtime()
+                                            if (activeTvHost != null && tvStatus.title.isNotBlank()) {
+                                                sendRemoteCommand(RemoteControlCommand.SetPhoneAudio(false))
+                                            }
+                                            PhoneAudioService.stop(context)
+                                        },
                                         colors = ButtonDefaults.buttonColors(containerColor = TvPalette.Error)
                                     ) { Text("Stop Audio") }
                                 }
@@ -753,10 +774,16 @@ fun PhoneCastScreen(
                                             onClick = {
                                                 activeTvHost = tv.host
                                                 activeTvPort = tv.port
-                                                if (isAudioConnected || isAudioConnecting) {
-                                                    PhoneAudioService.stop(context)
-                                                } else {
+                                                val targetEnabled = !(isAudioConnected || isAudioConnecting)
+                                                listenOnPhone = targetEnabled
+                                                lastAudioToggleMs = SystemClock.elapsedRealtime()
+                                                if (tvStatus.title.isNotBlank()) {
+                                                    sendRemoteCommand(RemoteControlCommand.SetPhoneAudio(targetEnabled))
+                                                }
+                                                if (targetEnabled) {
                                                     PhoneAudioService.start(context, tv.host, PhoneAudioProtocol.STREAM_PORT)
+                                                } else {
+                                                    PhoneAudioService.stop(context)
                                                 }
                                             }
                                         ) {

@@ -27,6 +27,7 @@ sealed interface RemoteControlCommand {
     data class SeekTo(val positionMs: Long) : RemoteControlCommand
     data class SelectAudioTrack(val trackId: Int) : RemoteControlCommand
     data object TogglePhoneAudio : RemoteControlCommand
+    data class SetPhoneAudio(val enabled: Boolean) : RemoteControlCommand
 }
 
 data class TvRemoteStatus(
@@ -98,6 +99,7 @@ object CastProtocol {
         is RemoteControlCommand.SeekTo -> """{"action":"seekTo","valueMs":${command.positionMs}}"""
         is RemoteControlCommand.SelectAudioTrack -> """{"action":"selectAudioTrack","trackId":${command.trackId}}"""
         RemoteControlCommand.TogglePhoneAudio -> """{"action":"togglePhoneAudio"}"""
+        is RemoteControlCommand.SetPhoneAudio -> """{"action":"setPhoneAudio","enabled":${command.enabled}}"""
     }
 
     fun parseControlJson(json: String): RemoteControlCommand? {
@@ -109,6 +111,7 @@ object CastProtocol {
             "seekTo" -> extractJsonLong(trimmed, "valueMs")?.let { RemoteControlCommand.SeekTo(it) }
             "selectAudioTrack" -> extractJsonLong(trimmed, "trackId")?.toInt()?.let { RemoteControlCommand.SelectAudioTrack(it) }
             "togglePhoneAudio" -> RemoteControlCommand.TogglePhoneAudio
+            "setPhoneAudio" -> extractJsonBoolean(trimmed, "enabled")?.let { RemoteControlCommand.SetPhoneAudio(it) }
             else -> null
         }
     }
