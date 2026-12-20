@@ -86,3 +86,12 @@ app/src/main/java/com/personal/casttvplayer/
 │   └── theme/                       # Material 3 Light/Dark & TV theming
 └── upnp/                            # SSDP client, device description & DIDL-Lite parsers
 ```
+
+---
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for details.
+
+> GPL-3.0 is used to remain compliant with `org.jellyfin.media3:media3-ffmpeg-decoder`, which is licensed under GPL-3.0.
+
