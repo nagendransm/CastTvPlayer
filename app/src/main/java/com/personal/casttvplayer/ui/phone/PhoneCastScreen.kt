@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,16 +23,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -59,9 +62,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.casttvplayer.audio.PhoneAudioProtocol
@@ -116,6 +122,7 @@ fun PhoneCastScreen(
     var jumpHours by remember { mutableStateOf("") }
     var jumpMinutes by remember { mutableStateOf("") }
     var jumpSeconds by remember { mutableStateOf("") }
+    var audioMenuExpanded by remember { mutableStateOf(false) }
     var castMessage by remember { mutableStateOf<String?>(null) }
 
     val pagerState = rememberPagerState(pageCount = { 2 })
@@ -414,18 +421,60 @@ fun PhoneCastScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Button(
                                         onClick = { videoPicker.launch(arrayOf("video/*", "*/*")) },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = TvPalette.Accent,
                                             contentColor = Color.Black
-                                        )
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
-                                        Text("Pick Movie")
+                                        Text("Pick Movie", fontSize = 13.sp)
                                     }
-                                    OutlinedButton(onClick = { subPicker.launch(arrayOf("*/*")) }) {
-                                        Text("Subtitle (Opt)", color = TvPalette.TextPrimary)
+                                    OutlinedButton(
+                                        onClick = { subPicker.launch(arrayOf("*/*")) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Text("Sub (Opt)", color = TvPalette.TextPrimary, fontSize = 13.sp)
+                                    }
+                                    Box {
+                                        val selectedAudio = tvStatus.audioTracks.firstOrNull { it.isSelected }?.name
+                                        OutlinedButton(
+                                            onClick = { audioMenuExpanded = true },
+                                            enabled = tvStatus.audioTracks.isNotEmpty(),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (selectedAudio != null) "$selectedAudio ▾" else "Audio ▾",
+                                                color = if (tvStatus.audioTracks.isNotEmpty()) TvPalette.TextPrimary else TvPalette.TextSecondary,
+                                                fontSize = 13.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = audioMenuExpanded,
+                                            onDismissRequest = { audioMenuExpanded = false },
+                                            containerColor = TvPalette.Surface
+                                        ) {
+                                            tvStatus.audioTracks.forEach { track ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = if (track.isSelected) "● ${track.name}" else track.name,
+                                                            color = if (track.isSelected) TvPalette.Accent else TvPalette.TextPrimary
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        audioMenuExpanded = false
+                                                        sendRemoteCommand(RemoteControlCommand.SelectAudioTrack(track.id))
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
@@ -435,30 +484,6 @@ fun PhoneCastScreen(
                                 }
                                 if (selectedSubName.isNotBlank()) {
                                     Text("Sub: $selectedSubName", color = TvPalette.TextSecondary, fontSize = 12.sp)
-                                }
-
-                                if (savedResumeMs > 5_000L) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = if (resumeEnabled) {
-                                                "Resume from ${SubtitleUtils.formatDuration(savedResumeMs)}"
-                                            } else {
-                                                "Start from beginning"
-                                            },
-                                            color = TvPalette.Accent,
-                                            fontSize = 13.sp
-                                        )
-                                        Switch(
-                                            checked = resumeEnabled,
-                                            onCheckedChange = { resumeEnabled = it },
-                                            colors = SwitchDefaults.colors(checkedThumbColor = TvPalette.Accent)
-                                        )
-                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -511,16 +536,9 @@ fun PhoneCastScreen(
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = tvStatus.title.ifBlank { "TV Remote ($activeTvHost)" },
-                                            color = TvPalette.TextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.weight(1f)
-                                        )
                                         Text(
                                             text = "${SubtitleUtils.formatDuration(tvStatus.currentTimeMs)} / ${
                                                 SubtitleUtils.formatDuration(tvStatus.durationMs)
@@ -586,48 +604,56 @@ fun PhoneCastScreen(
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    // Jump to exact time (HH : MM : SS with built-in colons)
+                                    // Compact jump-to-time (HH : MM : SS)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        val timeFieldColors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = TvPalette.TextPrimary,
-                                            unfocusedTextColor = TvPalette.TextPrimary,
-                                            focusedBorderColor = TvPalette.Accent,
-                                            unfocusedBorderColor = TvPalette.TextSecondary
-                                        )
-                                        OutlinedTextField(
-                                            value = jumpHours,
-                                            onValueChange = { jumpHours = it.filter(Char::isDigit).take(2) },
-                                            label = { Text("HH", fontSize = 11.sp) },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            colors = timeFieldColors,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(":", color = TvPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                        OutlinedTextField(
-                                            value = jumpMinutes,
-                                            onValueChange = { jumpMinutes = it.filter(Char::isDigit).take(2) },
-                                            label = { Text("MM", fontSize = 11.sp) },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            colors = timeFieldColors,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(":", color = TvPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                        OutlinedTextField(
-                                            value = jumpSeconds,
-                                            onValueChange = { jumpSeconds = it.filter(Char::isDigit).take(2) },
-                                            label = { Text("SS", fontSize = 11.sp) },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            colors = timeFieldColors,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
+                                        @Composable
+                                        fun CompactTimeBox(
+                                            value: String,
+                                            placeholder: String,
+                                            onValueChange: (String) -> Unit
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .width(48.dp)
+                                                    .height(36.dp)
+                                                    .border(1.dp, TvPalette.TextSecondary, RoundedCornerShape(8.dp))
+                                                    .padding(horizontal = 4.dp)
+                                            ) {
+                                                if (value.isEmpty()) {
+                                                    Text(
+                                                        text = placeholder,
+                                                        color = TvPalette.TextSecondary,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
+                                                BasicTextField(
+                                                    value = value,
+                                                    onValueChange = { onValueChange(it.filter(Char::isDigit).take(2)) },
+                                                    singleLine = true,
+                                                    cursorBrush = SolidColor(TvPalette.Accent),
+                                                    textStyle = TextStyle(
+                                                        color = TvPalette.TextPrimary,
+                                                        fontSize = 13.sp,
+                                                        textAlign = TextAlign.Center
+                                                    ),
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+
+                                        CompactTimeBox(jumpHours, "HH") { jumpHours = it }
+                                        Text(":", color = TvPalette.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        CompactTimeBox(jumpMinutes, "MM") { jumpMinutes = it }
+                                        Text(":", color = TvPalette.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        CompactTimeBox(jumpSeconds, "SS") { jumpSeconds = it }
+
+                                        Spacer(modifier = Modifier.weight(1f))
                                         Button(
                                             onClick = {
                                                 val h = jumpHours.toLongOrNull() ?: 0L
@@ -644,35 +670,10 @@ fun PhoneCastScreen(
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = TvPalette.Accent,
                                                 contentColor = Color.Black
-                                            )
-                                        ) { Text("Jump") }
-                                    }
-
-                                    if (tvStatus.audioTracks.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text("Audio Track", color = TvPalette.TextSecondary, fontSize = 12.sp)
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            items(tvStatus.audioTracks, key = { it.id }) { track ->
-                                                if (track.isSelected) {
-                                                    Button(
-                                                        onClick = {
-                                                            sendRemoteCommand(RemoteControlCommand.SelectAudioTrack(track.id))
-                                                        },
-                                                        colors = ButtonDefaults.buttonColors(
-                                                            containerColor = TvPalette.Accent,
-                                                            contentColor = Color.Black
-                                                        )
-                                                    ) { Text("● ${track.name}", fontSize = 12.sp) }
-                                                } else {
-                                                    OutlinedButton(
-                                                        onClick = {
-                                                            sendRemoteCommand(RemoteControlCommand.SelectAudioTrack(track.id))
-                                                        }
-                                                    ) { Text(track.name, color = TvPalette.TextPrimary, fontSize = 12.sp) }
-                                                }
-                                            }
-                                        }
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(36.dp)
+                                        ) { Text("Jump", fontSize = 12.sp) }
                                     }
                                 }
                             }
