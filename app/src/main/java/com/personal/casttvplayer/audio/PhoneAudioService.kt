@@ -11,8 +11,10 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +67,8 @@ class PhoneAudioService : Service() {
     private val running = AtomicBoolean(false)
     private var workerThread: Thread? = null
     private var activeSocket: Socket? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,7 +91,7 @@ class PhoneAudioService : Service() {
                 startPlayback(host, port)
             }
         }
-        return START_NOT_STICKY
+        return START_REDELIVER_INTENT
     }
 
     private fun startForegroundNotification(text: String) {
@@ -108,6 +112,15 @@ class PhoneAudioService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, com.personal.casttvplayer.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -119,6 +132,7 @@ class PhoneAudioService : Service() {
             .setContentTitle("CastTV Player • Phone Audio")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+            .setContentIntent(openAppIntent)
             .addAction(
                 Notification.Action.Builder(
                     null,
@@ -142,6 +156,7 @@ class PhoneAudioService : Service() {
 
     private fun startPlayback(host: String, port: Int) {
         stopPlayback()
+        acquireLocks()
         running.set(true)
         _status.value = PhoneAudioStatus.Connecting(host)
 
@@ -237,7 +252,38 @@ class PhoneAudioService : Service() {
         }
     }
 
+    private fun acquireLocks() {
+        if (wakeLock == null) {
+            val pm = getSystemService(PowerManager::class.java)
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CastTvPlayer::PhoneAudioWake")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+        if (wifiLock == null) {
+            val wm = applicationContext.getSystemService(WifiManager::class.java)
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm?.createWifiLock(mode, "CastTvPlayer::PhoneAudioWifi")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+    }
+
+    private fun releaseLocks() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        wifiLock = null
+    }
+
     private fun stopPlayback() {
+        releaseLocks()
         running.set(false)
         runCatching { activeSocket?.close() }
         activeSocket = null

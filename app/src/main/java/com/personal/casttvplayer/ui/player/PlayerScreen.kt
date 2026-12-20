@@ -213,6 +213,7 @@ fun PlayerScreen(
                 onOpenSubtitles = { activeDialog = ActiveDialog.SUBTITLES },
                 onCycleAspectRatio = controller::cycleAspectRatio,
                 onTogglePhoneAudio = controller::togglePhoneAudio,
+                onToggleNightMode = controller::toggleNightMode,
                 onUserInteraction = { interactionTick++ }
             )
         }

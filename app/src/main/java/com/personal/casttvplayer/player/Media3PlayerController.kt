@@ -13,6 +13,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -49,6 +51,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.exp
 
 @OptIn(UnstableApi::class)
 class Media3PlayerController(
@@ -71,6 +76,7 @@ class Media3PlayerController(
     private var autoRetryCount = 0
     private var pendingStartPositionMs = 0L
     private val phoneAudioServer = PhoneAudioServer()
+    private val nightModeAudioProcessor = NightModeAudioProcessor()
     private val teeAudioProcessor = TeeAudioProcessor(
         object : TeeAudioProcessor.AudioBufferSink {
             override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
@@ -172,7 +178,7 @@ class Media3PlayerController(
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(teeAudioProcessor))
+                    .setAudioProcessors(arrayOf(nightModeAudioProcessor, teeAudioProcessor))
                     .build()
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -402,7 +408,10 @@ class Media3PlayerController(
             durationMs = dur,
             title = ui.title,
             phoneAudioEnabled = ui.phoneAudioEnabled,
-            audioTracks = ui.audioTracks
+            audioTracks = ui.audioTracks,
+            volume = ui.volume,
+            isMuted = ui.isMuted,
+            nightModeEnabled = ui.nightModeEnabled
         )
     }
 
@@ -414,6 +423,9 @@ class Media3PlayerController(
             is RemoteControlCommand.SelectAudioTrack -> selectAudioTrack(command.trackId)
             RemoteControlCommand.TogglePhoneAudio -> togglePhoneAudio()
             is RemoteControlCommand.SetPhoneAudio -> setPhoneAudioEnabled(command.enabled)
+            is RemoteControlCommand.AdjustVolume -> adjustVolume(command.delta)
+            RemoteControlCommand.ToggleMute -> toggleMute()
+            is RemoteControlCommand.SetNightMode -> setNightModeEnabled(command.enabled)
         }
     }
 
@@ -525,6 +537,16 @@ class Media3PlayerController(
         setPhoneAudioEnabled(!_uiState.value.phoneAudioEnabled)
     }
 
+    fun toggleNightMode() {
+        setNightModeEnabled(!_uiState.value.nightModeEnabled)
+    }
+
+    fun setNightModeEnabled(enabled: Boolean) {
+        if (_uiState.value.nightModeEnabled == enabled) return
+        nightModeAudioProcessor.enabled = enabled
+        _uiState.update { it.copy(nightModeEnabled = enabled) }
+    }
+
     fun setPhoneAudioEnabled(enabled: Boolean) {
         if (_uiState.value.phoneAudioEnabled == enabled) return
         if (enabled) {
@@ -556,5 +578,96 @@ class Media3PlayerController(
         playerView = null
         exoPlayer?.release()
         exoPlayer = null
+    }
+}
+
+/**
+ * Lightweight Night Mode (DRC compressor + soft limiter) for 16-bit PCM.
+ * Runs before TeeAudioProcessor so both TV speakers and Listen-on-Phone receive leveled audio.
+ */
+@OptIn(UnstableApi::class)
+private class NightModeAudioProcessor : BaseAudioProcessor() {
+
+    @Volatile
+    var enabled: Boolean = false
+
+    private var envelope = 0f
+    private var attackCoeff = 0.01f
+    private var releaseCoeff = 0.0002f
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        val sr = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+        attackCoeff = 1f - exp(-1f / (0.003f * sr))
+        releaseCoeff = 1f - exp(-1f / (0.180f * sr))
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+
+        if (!enabled) {
+            val out = replaceOutputBuffer(remaining)
+            out.put(inputBuffer)
+            out.flip()
+            return
+        }
+
+        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        val frameBytes = channels * 2
+        val frameCount = remaining / frameBytes
+        if (frameCount <= 0) return
+
+        val inBuf = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+        val out = replaceOutputBuffer(frameCount * frameBytes).order(ByteOrder.LITTLE_ENDIAN)
+
+        val threshold = 0.14f
+        val ratio = 4.5f
+        val makeupGain = 2.2f
+
+        for (frame in 0 until frameCount) {
+            var peak = 0f
+            val basePos = inBuf.position()
+            for (ch in 0 until channels) {
+                val sample = inBuf.getShort(basePos + ch * 2) / 32768f
+                val mag = abs(sample)
+                if (mag > peak) peak = mag
+            }
+
+            envelope = if (peak > envelope) {
+                envelope + attackCoeff * (peak - envelope)
+            } else {
+                envelope + releaseCoeff * (peak - envelope)
+            }
+
+            val compGain = if (envelope > threshold && envelope > 0f) {
+                (threshold + (envelope - threshold) / ratio) / envelope
+            } else {
+                1f
+            }
+            val totalGain = compGain * makeupGain
+
+            for (ch in 0 until channels) {
+                val raw = (inBuf.getShort() / 32768f) * totalGain
+                val limited = when {
+                    raw > 0.85f -> 0.85f + (raw - 0.85f) / (1f + (raw - 0.85f) * 3f)
+                    raw < -0.85f -> -0.85f + (raw + 0.85f) / (1f + (-raw - 0.85f) * 3f)
+                    else -> raw
+                }.coerceIn(-0.99f, 0.99f)
+                out.putShort((limited * 32767f).toInt().toShort())
+            }
+        }
+        out.flip()
+    }
+
+    override fun onFlush() {
+        envelope = 0f
+    }
+
+    override fun onReset() {
+        envelope = 0f
     }
 }

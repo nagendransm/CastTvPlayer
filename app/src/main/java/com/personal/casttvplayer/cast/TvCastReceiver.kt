@@ -28,6 +28,9 @@ sealed interface RemoteControlCommand {
     data class SelectAudioTrack(val trackId: Int) : RemoteControlCommand
     data object TogglePhoneAudio : RemoteControlCommand
     data class SetPhoneAudio(val enabled: Boolean) : RemoteControlCommand
+    data class AdjustVolume(val delta: Int) : RemoteControlCommand
+    data object ToggleMute : RemoteControlCommand
+    data class SetNightMode(val enabled: Boolean) : RemoteControlCommand
 }
 
 data class TvRemoteStatus(
@@ -36,7 +39,10 @@ data class TvRemoteStatus(
     val durationMs: Long = 0L,
     val title: String = "",
     val phoneAudioEnabled: Boolean = false,
-    val audioTracks: List<MediaTrack> = emptyList()
+    val audioTracks: List<MediaTrack> = emptyList(),
+    val volume: Int = 100,
+    val isMuted: Boolean = false,
+    val nightModeEnabled: Boolean = false
 )
 
 object CastProtocol {
@@ -100,6 +106,9 @@ object CastProtocol {
         is RemoteControlCommand.SelectAudioTrack -> """{"action":"selectAudioTrack","trackId":${command.trackId}}"""
         RemoteControlCommand.TogglePhoneAudio -> """{"action":"togglePhoneAudio"}"""
         is RemoteControlCommand.SetPhoneAudio -> """{"action":"setPhoneAudio","enabled":${command.enabled}}"""
+        is RemoteControlCommand.AdjustVolume -> """{"action":"adjustVolume","delta":${command.delta}}"""
+        RemoteControlCommand.ToggleMute -> """{"action":"toggleMute"}"""
+        is RemoteControlCommand.SetNightMode -> """{"action":"setNightMode","enabled":${command.enabled}}"""
     }
 
     fun parseControlJson(json: String): RemoteControlCommand? {
@@ -112,6 +121,9 @@ object CastProtocol {
             "selectAudioTrack" -> extractJsonLong(trimmed, "trackId")?.toInt()?.let { RemoteControlCommand.SelectAudioTrack(it) }
             "togglePhoneAudio" -> RemoteControlCommand.TogglePhoneAudio
             "setPhoneAudio" -> extractJsonBoolean(trimmed, "enabled")?.let { RemoteControlCommand.SetPhoneAudio(it) }
+            "adjustVolume" -> extractJsonLong(trimmed, "delta")?.toInt()?.let { RemoteControlCommand.AdjustVolume(it) }
+            "toggleMute" -> RemoteControlCommand.ToggleMute
+            "setNightMode" -> extractJsonBoolean(trimmed, "enabled")?.let { RemoteControlCommand.SetNightMode(it) }
             else -> null
         }
     }
@@ -127,6 +139,9 @@ object CastProtocol {
             append("\"durationMs\":").append(status.durationMs).append(",")
             append("\"title\":\"").append(escapeJson(status.title)).append("\",")
             append("\"phoneAudioEnabled\":").append(status.phoneAudioEnabled).append(",")
+            append("\"volume\":").append(status.volume).append(",")
+            append("\"isMuted\":").append(status.isMuted).append(",")
+            append("\"nightModeEnabled\":").append(status.nightModeEnabled).append(",")
             append("\"audioTracks\":[").append(tracksJson).append("]")
             append("}")
         }
@@ -140,6 +155,9 @@ object CastProtocol {
         val durationMs = extractJsonLong(trimmed, "durationMs") ?: 0L
         val title = extractJsonString(trimmed, "title").orEmpty()
         val phoneAudioEnabled = extractJsonBoolean(trimmed, "phoneAudioEnabled") ?: false
+        val volume = (extractJsonLong(trimmed, "volume")?.toInt() ?: 100).coerceIn(0, 100)
+        val isMuted = extractJsonBoolean(trimmed, "isMuted") ?: false
+        val nightModeEnabled = extractJsonBoolean(trimmed, "nightModeEnabled") ?: false
 
         val tracks = mutableListOf<MediaTrack>()
         val tracksBlock = Regex("\"audioTracks\"\\s*:\\s*\\[(.*)\\]").find(trimmed)?.groupValues?.get(1).orEmpty()
@@ -158,7 +176,10 @@ object CastProtocol {
             durationMs = durationMs,
             title = title,
             phoneAudioEnabled = phoneAudioEnabled,
-            audioTracks = tracks
+            audioTracks = tracks,
+            volume = volume,
+            isMuted = isMuted,
+            nightModeEnabled = nightModeEnabled
         )
     }
 

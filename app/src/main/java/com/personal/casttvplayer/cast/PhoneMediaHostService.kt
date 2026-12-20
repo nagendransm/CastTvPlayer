@@ -101,7 +101,7 @@ class PhoneMediaHostService : Service() {
                 ensureServerRunning()
             }
         }
-        return START_NOT_STICKY
+        return START_REDELIVER_INTENT
     }
 
     private fun startForegroundNotification(text: String) {
@@ -122,6 +122,15 @@ class PhoneMediaHostService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, com.personal.casttvplayer.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -133,6 +142,7 @@ class PhoneMediaHostService : Service() {
             .setContentTitle("CastTV Player • Streaming to TV")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentIntent(openAppIntent)
             .addAction(Notification.Action.Builder(null, "Stop", stopIntent).build())
             .setOngoing(true)
             .build()
@@ -304,7 +314,12 @@ class PhoneMediaHostService : Service() {
         if (wifiLock == null) {
             val wm = applicationContext.getSystemService(WifiManager::class.java)
             @Suppress("DEPRECATION")
-            wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CastTvPlayer::MediaHostWifi")?.apply {
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm?.createWifiLock(mode, "CastTvPlayer::MediaHostWifi")?.apply {
                 setReferenceCounted(false)
                 acquire()
             }

@@ -50,6 +50,7 @@ fun PlayerOsd(
     onOpenSubtitles: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onTogglePhoneAudio: () -> Unit,
+    onToggleNightMode: () -> Unit,
     onUserInteraction: () -> Unit
 ) {
     val playPauseFocus = remember { FocusRequester() }
@@ -141,6 +142,10 @@ fun PlayerOsd(
                 OsdButton(
                     label = if (state.phoneAudioEnabled) "Phone Audio: ON" else "Phone Audio: OFF",
                     onClick = { onUserInteraction(); onTogglePhoneAudio() }
+                )
+                OsdButton(
+                    label = if (state.nightModeEnabled) "Night Mode: ON" else "Night Mode: OFF",
+                    onClick = { onUserInteraction(); onToggleNightMode() }
                 )
             }
         }

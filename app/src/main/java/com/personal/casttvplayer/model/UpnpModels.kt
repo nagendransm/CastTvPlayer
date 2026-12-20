@@ -84,6 +84,7 @@ data class PlayerUiState(
     val subtitleSize: SubtitleSize = SubtitleSize.NORMAL,
     val subtitleBackground: SubtitleBackground = SubtitleBackground.SEMI,
     val phoneAudioEnabled: Boolean = false,
+    val nightModeEnabled: Boolean = false,
     val errorMessage: String? = null
 )
 
